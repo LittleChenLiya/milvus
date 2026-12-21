@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/milvus-io/milvus/pkg/v3/proto/viewpb"
+	"github.com/milvus-io/milvus/pkg/v3/util/merr"
 )
 
 // NewQueryViewAtCoordBuilderFromView owns a placement copy while preserving the
@@ -190,6 +191,29 @@ func cloneGlobalStatsRefs(refs []*viewpb.FieldGlobalStatsRef) []*viewpb.FieldGlo
 		result = append(result, proto.CloneOf(ref))
 	}
 	return result
+}
+
+func (b *QueryViewAtCoordBuilder) SetGlobalStats(refs []*viewpb.FieldGlobalStatsRef) *QueryViewAtCoordBuilder {
+	b.globalStats = cloneGlobalStatsRefs(refs)
+	return b
+}
+
+// SelectGlobalStats checks only initialized fields in the load scope.
+// Fields without an instance in this DataVersion use segment-level statistics.
+func (b *QueryViewAtCoordBuilder) SelectGlobalStats(fields []*viewpb.LoadFieldConfig, initializedFields []int64) error {
+	var selected []*viewpb.FieldGlobalStatsRef
+	for _, id := range initializedFields {
+		if !slices.ContainsFunc(fields, func(f *viewpb.LoadFieldConfig) bool { return f.GetFieldId() == id }) {
+			continue
+		}
+		i := slices.IndexFunc(b.globalStats, func(ref *viewpb.FieldGlobalStatsRef) bool { return ref.GetFieldId() == id })
+		if i < 0 {
+			return merr.WrapErrServiceNotReadyMsg("no serviceable Global stats for collection %d vchannel %s field %d", b.collectionID, b.vchannel, id)
+		}
+		selected = append(selected, b.globalStats[i])
+	}
+	b.globalStats = selected
+	return nil
 }
 
 func (b *QueryViewAtCoordBuilder) SetSegmentRowCounts(rows map[int64]int64) *QueryViewAtCoordBuilder {
