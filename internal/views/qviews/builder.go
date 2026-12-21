@@ -24,6 +24,7 @@ func NewQueryViewAtCoordBuilderFromView(view *viewpb.QueryViewOfShard) *QueryVie
 		assignments: make(map[int64]map[int64][]int64), segmentManifestVersions: make(map[int64]int64),
 		segmentRowCounts: make(map[int64]int64),
 		streamingNode:    proto.Clone(view.GetStreamingNode()).(*viewpb.QueryViewOfStreamingNode),
+		globalStats:      cloneGlobalStatsRefs(m.GetGlobalStats()),
 	}
 	if m.Control != nil {
 		b.control = proto.Clone(m.Control).(*viewpb.QueryViewControl)
@@ -71,6 +72,7 @@ type QueryViewAtCoordBuilder struct {
 	segmentManifestVersions     map[int64]int64
 	streamingNode               *viewpb.QueryViewOfStreamingNode
 	partitionStatsVersions      map[int64]int64
+	globalStats                 []*viewpb.FieldGlobalStatsRef
 }
 
 func NewQueryViewAtCoordBuilder(replicaID int64, dataView *viewpb.DataViewOfCollection, vchannel string) *QueryViewAtCoordBuilder {
@@ -108,6 +110,7 @@ func NewQueryViewAtCoordBuilder(replicaID int64, dataView *viewpb.DataViewOfColl
 		assignments:                 make(map[int64]map[int64][]int64),
 		segmentManifestVersions:     manifests,
 		partitionStatsVersions:      stats,
+		globalStats:                 cloneGlobalStatsRefs(shardView.GetGlobalStats()),
 	}
 }
 
@@ -125,6 +128,7 @@ type QueryViewBuilderMetadata struct {
 	SegmentRowCounts            map[int64]int64
 	SegmentManifestVersions     map[int64]int64
 	PartitionStatsVersions      map[int64]int64
+	GlobalStats                 []*viewpb.FieldGlobalStatsRef
 }
 
 // NewQueryViewAtCoordBuilderFromMetadata avoids a temporary DataView protobuf
@@ -140,6 +144,7 @@ func NewQueryViewAtCoordBuilderFromMetadata(id ShardID, metadata QueryViewBuilde
 		segmentRowCounts:            metadata.SegmentRowCounts,
 		segmentManifestVersions:     metadata.SegmentManifestVersions,
 		partitionStatsVersions:      metadata.PartitionStatsVersions,
+		globalStats:                 cloneGlobalStatsRefs(metadata.GlobalStats),
 	}
 }
 
@@ -179,6 +184,14 @@ func (b *QueryViewAtCoordBuilder) SetPreparationPriority(priority int32) *QueryV
 	return b
 }
 
+func cloneGlobalStatsRefs(refs []*viewpb.FieldGlobalStatsRef) []*viewpb.FieldGlobalStatsRef {
+	result := make([]*viewpb.FieldGlobalStatsRef, 0, len(refs))
+	for _, ref := range refs {
+		result = append(result, proto.CloneOf(ref))
+	}
+	return result
+}
+
 func (b *QueryViewAtCoordBuilder) SetSegmentRowCounts(rows map[int64]int64) *QueryViewAtCoordBuilder {
 	b.segmentRowCounts = rows
 	return b
@@ -204,6 +217,7 @@ func (b *QueryViewAtCoordBuilder) Build() *viewpb.QueryViewOfShard {
 		TransformStartAfterTimetick: b.transformStartAfterTimetick,
 		LoadInfoVersion:             b.loadInfoVersion,
 		SchemaVersion:               b.schemaVersion,
+		GlobalStats:                 cloneGlobalStatsRefs(b.globalStats),
 	}
 	if b.minimumHandoffDataVersion != (DataVersion{}) {
 		meta.MinimumHandoffDataVersion = b.minimumHandoffDataVersion.IntoProto()
