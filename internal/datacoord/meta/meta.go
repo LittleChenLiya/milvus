@@ -126,6 +126,7 @@ type Meta struct {
 	manifestReadSlots      *semaphore.Weighted
 	DataViewManager        DataViewManager
 	StreamingNodeCatalog   metastore.StreamingNodeCataLog
+	PendingImportChannels  func(context.Context) typeutil.Set[string]
 
 	ChannelSync  *channelSync
 	ChunkManager storage.ChunkManager
@@ -312,15 +313,6 @@ func NewMetaWithPrefetch(ctx context.Context, catalog metastore.GenericCatalog, 
 	}
 	if err := mt.restoreGlobalCoverage(); err != nil {
 		return nil, err
-	}
-	if mt.globalStats.byCollection.Len() > 0 {
-		receipts, err := metastore.ListImportGlobalStats(ctx, catalog)
-		if err != nil {
-			return nil, merr.Wrap(err, "recover import stats receipts")
-		}
-		for id, receipt := range receipts {
-			mt.globalStats.imports.Insert(id, receipt)
-		}
 	}
 
 	initialized = true
@@ -2177,6 +2169,11 @@ func (m *Meta) updateSegmentsInfo(ctx context.Context, dataView *viewpb.DataView
 	}
 
 	flushStats := len(actions)
+	if withStats && dataView != nil && pack != nil {
+		if err := m.validateCompleteFlush(pack); err != nil {
+			return nil, false, err
+		}
+	}
 	if withStats {
 		imported, edits, err := m.prepareImportStats(ctx, pack, nil)
 		if err != nil {
@@ -3180,6 +3177,9 @@ func (m *Meta) CompleteCompactionMutation(ctx context.Context, t *datapb.Compact
 		}
 	}()
 	defer m.LockSegments(compactionSegmentIDs(t, result)...)()
+	if t.GetType() == datapb.CompactionType_UpdateGlobalStatsCompaction {
+		return nil, m.completeGlobalStatsBackfill(ctx, t, result)
+	}
 	if segments, applied, err := m.stagedCompactionResultLocked(t, result); applied || err != nil {
 		return segments, err
 	}

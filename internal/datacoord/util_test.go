@@ -54,6 +54,7 @@ func (suite *UtilSuite) TestCompactionMergeInfoEnums() {
 		datapb.CompactionType_UndefinedCompaction:                  commonpb.CompactionType_CompactionTypeUndefined,
 		datapb.CompactionType_MergeCompaction:                      commonpb.CompactionType_CompactionTypeMerge,
 		datapb.CompactionType_GlobalStatsCompaction:                commonpb.CompactionType_CompactionTypeMerge,
+		datapb.CompactionType_UpdateGlobalStatsCompaction:          commonpb.CompactionType_CompactionTypeMerge,
 		datapb.CompactionType_MixCompaction:                        commonpb.CompactionType_CompactionTypeMix,
 		datapb.CompactionType_SingleCompaction:                     commonpb.CompactionType_CompactionTypeSingle,
 		datapb.CompactionType_MinorCompaction:                      commonpb.CompactionType_CompactionTypeMinor,

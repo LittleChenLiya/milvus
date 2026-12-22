@@ -523,9 +523,7 @@ func TestCompactionTargetsUseInputCoverageAndConsumeZeroDiff(t *testing.T) {
 	require.NotEmpty(t, actions)
 	require.Equal(t, []int64{11}, m.globalStats.unmergedInputs(m.globalStats.get(key), inputs), "preparation leaves the head unchanged")
 	// The reset supersedes 2 while a result for 1 and 2 is still in flight.
-	replacement, err := m.globalStats.newInstance(key, model.GlobalStatsFormatMap)
-	require.NoError(t, err)
-	require.NoError(t, m.registerGlobalStatsLocked(ctx, []*model.GlobalStatsInfo{replacement}))
+	require.NoError(t, m.ResetBM25Stats(ctx, 10))
 	targets = m.GlobalStatsDiffTargets(10, key.VChannel, []int64{100}, inputs)
 	require.Len(t, targets, 2)
 	require.Equal(t, []int64{1}, targets[0].GlobalIds)
@@ -559,6 +557,19 @@ func TestCompactionTargetsUseInputCoverageAndConsumeZeroDiff(t *testing.T) {
 	matched, err = m.globalStats.matchCompactionDiff(allMissing, inputs, deltas[0])
 	require.NoError(t, err)
 	require.Nil(t, matched, "repeating 11 cannot cover 12")
+
+	// After DROP FUNCTION and GC a late result has no statistics left to publish.
+	coll := *m.GetCollection(10)
+	coll.Schema = GlobalStatsTestSchema()
+	coll.Schema.Version = task.Schema.GetVersion() + 1
+	m.MetaStore.PutCollection(&coll)
+	for _, retired := range m.RetiredGlobalStats(ctx) {
+		require.NoError(t, m.DropGlobalStatsInstance(ctx, retired))
+	}
+	require.Empty(t, m.globalStats.fieldInstances(10, key.VChannel, key.FieldID))
+	update, err = m.compactionStatsUpdate(task, deltas, outputs, nil)
+	require.NoError(t, err)
+	require.Nil(t, update)
 }
 
 func TestGlobalBootstrapLeavesFallbackResolutionToSN(t *testing.T) {

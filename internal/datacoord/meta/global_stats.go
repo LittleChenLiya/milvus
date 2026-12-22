@@ -245,6 +245,14 @@ func loadGlobalStats(ctx context.Context, catalog metastore.GenericCatalog) (*Gl
 		current.MergedSegments = nil
 		stats.put(&current)
 	}
+	// An uncommitted import can outlive the last Global of a dropped field.
+	receipts, err := metastore.ListValues[*metastore.ImportGlobalStatsEntry](ctx, catalog, metastore.ImportGlobalStatsType, nil)
+	if err != nil {
+		return nil, merr.Wrap(err, "recover import stats receipts")
+	}
+	for _, receipt := range receipts {
+		stats.imports.Insert(receipt.SegmentID, receipt.Deltas)
+	}
 	return stats, nil
 }
 

@@ -145,6 +145,28 @@ func (m *Meta) buildCompactionStats(update *model.GlobalStatsUpdate, partition i
 	return update.Canonical()
 }
 
+// The segment remains unchanged. Reuse the in-place field backfill publication.
+func (m *Meta) completeGlobalStatsBackfill(ctx context.Context, t *datapb.CompactionTask, result *datapb.CompactionPlanResult) error {
+	if len(t.GetInputSegments()) != 1 || len(result.GetSegments()) != 0 {
+		return merr.WrapErrIllegalCompactionPlan("BM25 backfill requires one input and no output segments")
+	}
+	id := t.GetInputSegments()[0]
+	defer m.globalStats.lockWriters(t.GetCollectionID())()
+	if !globalSealed(m.Segments.GetSegment(id)) {
+		return merr.WrapErrIllegalCompactionPlan("BM25 backfill input is no longer sealed")
+	}
+	for _, delta := range result.GetGlobalStats() {
+		if !slices.Equal(delta.GetMergedInputSegmentIds(), t.GetInputSegments()) {
+			return merr.WrapErrIllegalCompactionPlan("BM25 backfill coverage differs from its input")
+		}
+	}
+	update, err := m.compactionStatsUpdate(t, result.GetGlobalStats(), nil, &datapb.CompactionSegment{SegmentID: id})
+	if err != nil || update == nil {
+		return err
+	}
+	return m.commitWithGlobalStatsLocked(ctx, update, nil, 0)
+}
+
 // UpdateBackfillGlobalStatsOperator stages a diff owned by the compaction plan.
 // The manifest update reuses its input segment, so the update has no replacement outputs.
 func UpdateBackfillGlobalStatsOperator(t *datapb.CompactionTask, result *datapb.CompactionPlanResult, segment *datapb.CompactionSegment) UpdateOperator {

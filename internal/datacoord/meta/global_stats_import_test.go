@@ -15,6 +15,56 @@ import (
 	"github.com/milvus-io/milvus/pkg/v3/util/typeutil"
 )
 
+func TestGlobalStatsImportSortAfterComplete(t *testing.T) {
+	ctx := t.Context()
+	m := newGlobalStatsTestMeta(t, ctx, newGlobalStatsTestKV())
+	key := globalStatsTestKey
+	_, changed, err := m.reconcileGlobalStats(ctx, []model.GlobalStatsKey{key}, 0, false)
+	require.NoError(t, err)
+	require.True(t, changed)
+	add := func(id int64, importing bool) {
+		t.Helper()
+		require.NoError(t, m.AddSegment(ctx, NewSegmentInfo(&datapb.SegmentInfo{
+			ID: id, CollectionID: 10, InsertChannel: key.VChannel, PartitionID: 20, Level: datapb.SegmentLevel_L1,
+			State: commonpb.SegmentState_Flushed, IsImporting: importing, NumOfRows: 2,
+		})))
+	}
+	add(1, true)
+	require.NoError(t, m.ResetBM25Stats(ctx, 10))
+	// The published generation and its replacement both need the full sorted output.
+	check := func(id int64) {
+		t.Helper()
+		got := m.GlobalStatsDiffTargets(10, key.VChannel, []int64{100}, []int64{id})
+		require.Len(t, got, 1)
+		require.Equal(t, []int64{1, 2}, got[0].GlobalIds)
+		require.Equal(t, []int64{id}, got[0].LackSegmentIds)
+	}
+	check(1)
+	// Staging clears IsImporting before publication.
+	add(2, false)
+	group := &model.SegmentChangeGroup{GroupID: 42, CollectionID: 10, Source: model.SegmentChangeSourceImportJob}
+	m.segmentChangeGroups = map[int64]*model.SegmentChangeGroup{42: group}
+	m.stagedSegmentToGroup = map[int64]int64{2: 42}
+	check(2)
+	group.Source = model.SegmentChangeSourceCDCReplicated
+	check(2)
+}
+
+func TestGlobalStatsReceiptGCWaitsForSegmentPublication(t *testing.T) {
+	ctx := t.Context()
+	m := newGlobalStatsTestMeta(t, ctx, newGlobalStatsTestKV())
+	release := m.LockSegments(101)
+	m.globalStats.imports.Insert(101, model.ImportGlobalStats{100: {"map": {89}}})
+	err := m.GCGlobalStatsCoverage(ctx, gcRunning)
+	release()
+	require.NoError(t, err)
+	require.True(t, m.globalStats.imports.Contain(101))
+
+	// If publication never produced a segment, the next pass can retire the receipt.
+	require.NoError(t, m.GCGlobalStatsCoverage(ctx, gcRunning))
+	require.False(t, m.globalStats.imports.Contain(101))
+}
+
 func TestImportSortStatsFollowCommit(t *testing.T) {
 	for _, decision := range []string{"commit", "rollback"} {
 		t.Run(decision, func(t *testing.T) {
@@ -161,6 +211,9 @@ func TestGlobalStatsImportSubgroups(t *testing.T) {
 	kv := newGlobalStatsTestKV()
 	m := newGlobalStatsTestMeta(t, ctx, kv)
 	key := globalStatsTestKey
+	_, changed, err := m.reconcileGlobalStats(ctx, []model.GlobalStatsKey{key}, 0, false)
+	require.NoError(t, err)
+	require.True(t, changed)
 	for _, id := range []int64{1, 2, 3} {
 		require.NoError(t, m.AddSegment(ctx, NewSegmentInfo(&datapb.SegmentInfo{
 			ID: id, CollectionID: 10, PartitionID: 20, InsertChannel: key.VChannel,
@@ -185,7 +238,7 @@ func TestGlobalStatsImportSubgroups(t *testing.T) {
 		require.True(t, staged)
 	}
 	m = newGlobalStatsTestMeta(t, ctx, kv)
-	require.Zero(t, m.globalStats.get(key).Version)
+	require.EqualValues(t, 1, m.globalStats.get(key).Version)
 	require.Equal(t, 3, m.globalStats.imports.Len())
 	require.NoError(t, m.UpdateSegmentsInfo(ctx, SetSegmentIsInvisible(1, true)))
 	require.Equal(t, 3, m.globalStats.imports.Len(), "updates of private members must preserve their receipts")
@@ -223,8 +276,8 @@ func TestGlobalStatsImportSubgroups(t *testing.T) {
 			require.NoError(t, m.commitSegmentChangeGroup(ctx, g, 900, groupPublication{view: view}))
 		}
 		require.Len(t, view.GlobalStatsLoadInfo, 1)
-		require.Equal(t, id, view.GlobalStatsLoadInfo[0].Ref.Field.Version)
-		require.Equal(t, id, m.globalStats.get(key).Version)
+		require.Equal(t, id+1, view.GlobalStatsLoadInfo[0].Ref.Field.Version)
+		require.Equal(t, id+1, m.globalStats.get(key).Version)
 		require.Len(t, m.globalStats.get(key).Partitions[0].Diffs[model.GlobalStatsSegment], int(id))
 	}
 	m = newGlobalStatsTestMeta(t, ctx, kv)

@@ -99,7 +99,7 @@ func (csm *CompactionTaskMeta) reloadFromKV() error {
 		//   incorrectly marked as failed on reload.
 		if !isCompactionTaskFinished(task) &&
 			task.PreAllocatedSegmentIDs == nil &&
-			!IsL0Compaction(task.GetType()) && task.GetType() != datapb.CompactionType_GlobalStatsCompaction {
+			!IsL0Compaction(task.GetType()) && task.GetType() != datapb.CompactionType_GlobalStatsCompaction && task.GetType() != datapb.CompactionType_UpdateGlobalStatsCompaction {
 			mlog.Warn(csm.ctx, "PreAllocatedSegmentIDs is nil, mark the task as failed",
 				mlog.FieldTaskID(task.GetPlanID()),
 				mlog.String("type", task.GetType().String()),

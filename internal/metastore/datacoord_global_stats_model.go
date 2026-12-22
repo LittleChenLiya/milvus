@@ -66,18 +66,6 @@ var ImportGlobalStatsType = RegisterModelType(ModelType{
 	},
 })
 
-func ListImportGlobalStats(ctx context.Context, c GenericCatalog) (map[int64]model.ImportGlobalStats, error) {
-	entries, err := ListValues[*ImportGlobalStatsEntry](ctx, c, ImportGlobalStatsType, nil)
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[int64]model.ImportGlobalStats, len(entries))
-	for _, e := range entries {
-		result[e.SegmentID] = e.Deltas
-	}
-	return result, nil
-}
-
 // GlobalStatsOwner identifies an independent diff KV within a Global instance.
 type GlobalStatsOwner struct {
 	Key     model.GlobalStatsKey
@@ -244,6 +232,14 @@ func SaveGlobalStatsInfo(info *model.GlobalStatsInfo) UpdateAction {
 		}
 	}
 	return save(&GlobalStatsColumn{Key: info.Key, name: "info", info: base})
+}
+
+func SaveGlobalStatsComplete(key model.GlobalStatsKey, version int64) UpdateAction {
+	return save(&GlobalStatsColumn{Key: key, name: "complete", Version: version})
+}
+
+func DropGlobalStatsInstance(key model.GlobalStatsKey) UpdateAction {
+	return dropSubtree(GlobalStatsType, id(key.CollectionID), base64.RawURLEncoding.EncodeToString([]byte(key.VChannel)), id(key.FieldID), id(key.GlobalID))
 }
 
 func SaveGlobalStatsMerged(key model.GlobalStatsKey, segmentID int64) UpdateAction {
