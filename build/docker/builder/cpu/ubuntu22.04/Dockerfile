@@ -18,7 +18,7 @@ ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends wget curl ca-certificates gnupg2 \
     g++ gcc gfortran gdb gdbserver ninja-build git make ccache libssl-dev zlib1g-dev zip unzip \
     clang-format-15 clang-tidy-15 lcov libtool m4 autoconf automake \
-    pkg-config uuid-dev libaio-dev lld && \
+    pkg-config uuid-dev libaio-dev software-properties-common lld && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata && \
         ln -sf /usr/share/zoneinfo/Etc/UTC /etc/localtime && \
         echo "Etc/UTC" > /etc/timezone && \
@@ -43,6 +43,13 @@ RUN apt-get update && apt-get install -y gcc-12 g++-12 && cd /usr/bin \
     && unlink gcc && ln -s gcc-12 gcc \
     && unlink g++ && ln -s g++-12 g++ \
     && unlink gcov && ln -s gcov-12 gcov
+
+
+# Install gcc-15 alongside the gcc-12 default; select it per build via
+# `make ... WITH_COMPILER=gcc-15` (scripts/select_compiler.sh resolves it).
+RUN add-apt-repository -y ppa:ubuntu-toolchain-r/test && \
+    apt-get update && apt-get install -y gcc-15 g++-15 && \
+    rm -rf /var/lib/apt/lists/*
 
 
 RUN echo "target arch $TARGETARCH"
